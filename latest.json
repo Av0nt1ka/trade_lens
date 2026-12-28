@@ -1,0 +1,29 @@
+{
+ "as_of": "22 December 2026",
+ "trade": {
+  "source": "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2349456",
+  "released": "14 December 2026",
+  "rows": [
+   {"period": "Nov 2025", "goods_x": 37.85, "goods_m": 62.97, "serv_x": 34.26, "serv_m": 16.88},
+   {"period": "Nov 2026", "goods_x": 42.08, "goods_m": 91.71, "serv_x": 37.40, "serv_m": 21.31},
+   {"period": "Apr-Nov 2025", "goods_x": 291.25, "goods_m": 515.83, "serv_x": 268.44, "serv_m": 134.86},
+   {"period": "Apr-Nov 2026", "goods_x": 350.85, "goods_m": 618.82, "serv_x": 294.22, "serv_m": 155.80}
+  ]
+ },
+ "bop": {
+  "source": "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64095",
+  "released": "1 December 2026",
+  "columns": ["Jul-Sep 2025", "Jul-Sep 2026", "Apr-Sep 2025", "Apr-Sep 2026"],
+  "rows": {
+   "Goods, net": [-89.0, -88.6, -158.0, -176.7],
+   "Services, net": [50.9, 53.9, 98.8, 105.9],
+   "Primary income, net": [-17.0, -21.7, -30.6, -32.6],
+   "Secondary income, net": [36.3, 37.2, 67.2, 78.0],
+   "Current account balance": [-18.8, -19.2, -22.6, -25.4],
+   "FDI, net": [2.5, 6.1, 8.1, 9.5],
+   "Portfolio investment, net": [-5.7, 0.3, -4.1, -9.3],
+   "Change in reserves (BoP basis)": [-10.9, 74.9, -6.4, 66.8]
+  },
+  "cad_gdp": [2.1, 2.0, 1.2, 1.4]
+ }
+}

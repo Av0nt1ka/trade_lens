@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0C0709;color:#F8E9EF;font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:13px;overflow:hidden}
+#wrap{display:flex;height:100vh;border:1px solid rgba(255,127,181,.2);border-radius:14px;overflow:hidden;background:#0C0709}
+#stage{flex:1;position:relative;min-width:0}
+canvas{display:block;cursor:grab;touch-action:none}
+canvas:active{cursor:grabbing}
+#controls{position:absolute;left:14px;top:14px;right:14px;display:flex;flex-wrap:wrap;gap:8px;pointer-events:none}
+#controls>*{pointer-events:auto}
+.group,label{display:flex;align-items:center;gap:2px;border:1px solid rgba(255,127,181,.22);background:rgba(26,16,21,.9);border-radius:9px;padding:3px}
+label{gap:8px;padding:0 14px;color:#FFC4DC;font-weight:600}
+input[type=range]{width:80px;accent-color:#FF7FB5}
+button{font:600 13px 'IBM Plex Sans',system-ui,sans-serif;background:transparent;color:#FFC4DC;border:0;border-radius:9px;padding:6px 12px;cursor:pointer;transition:background .2s,color .2s,transform .2s}
+button:hover{color:#fff;background:rgba(255,127,181,.14)}
+button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+button.on,button.go{background:#FF7FB5;color:#1B0A12}
+button.go{padding:9px 18px;box-shadow:0 0 0 3px rgba(255,127,181,.25)}
+#tip{position:absolute;pointer-events:none;background:rgba(26,16,21,.92);border:1px solid #FF7FB5;border-radius:14px;padding:8px 12px;display:none;white-space:nowrap;z-index:3}
+#hint{position:absolute;left:18px;bottom:12px;right:18px;color:#B08C9C;font-size:12px;pointer-events:none}
+#tour{position:absolute;left:14px;bottom:14px;width:min(430px,calc(100% - 28px));background:rgba(26,16,21,.9);border:1px solid rgba(255,127,181,.4);border-radius:14px;padding:18px 20px;display:none;z-index:4}
+#tour.show{display:block;animation:up .45s cubic-bezier(.2,.7,.2,1)}
+@keyframes up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+#tour h3{font:600 21px 'IBM Plex Sans',system-ui,sans-serif;color:#FFD7E8;margin:4px 0 8px}
+#tour p{line-height:1.6;color:#E8D2DC;margin-bottom:12px}
+#tour .nav{display:flex;gap:6px;align-items:center}
+#tour .nav span{flex:1;color:#B08C9C}
+#side{width:310px;border-left:1px solid rgba(255,127,181,.16);overflow-y:auto;padding:16px;background:rgba(18,10,14,.65);scrollbar-width:thin;scrollbar-color:#4A2636 transparent}
+h2{font:600 17px 'IBM Plex Sans',system-ui,sans-serif;color:#FFC4DC;margin:8px 0 10px}
+.big{font:600 25px 'IBM Plex Sans',system-ui,sans-serif;margin:0 0 6px}
+.muted{color:#B08C9C;line-height:1.6}
+.row{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:8px 12px;border-radius:12px;color:#F8E9EF;font-weight:500;position:relative;isolation:isolate}
+.row span:last-child{white-space:nowrap;color:#FFC4DC;font-weight:700}
+.row i{position:absolute;left:0;top:3px;bottom:3px;border-radius:10px;background:rgba(255,127,181,.13);z-index:-1;transition:width .5s}
+button.row:hover{background:rgba(255,127,181,.2);transform:translateX(3px)}
+.compact #side,.compact #controls,.compact #hint,.compact #tour{display:none}
+@media (max-width:700px){#wrap{flex-direction:column}#side{width:100%;height:36%;border-left:0;border-top:1px solid rgba(255,127,181,.16)}#hint{display:none}label{display:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head>
+<body>
+<div id="wrap">
+  <div id="stage">
+    <div id="controls">
+      <button class="go" id="start">&#9654; Take the tour</button>
+      <div class="group" id="flows"></div>
+      <div class="group" id="years"></div>
+      <label>Partners <input type="range" id="count" min="5" max="40" value="10"><b id="countv">10</b></label>
+      <div class="group"><button id="lanes">Sea lanes</button><button id="motion">Flow</button><button id="spin">Spin</button><button id="home">Reset</button></div>
+    </div>
+    <div id="tip"></div>
+    <div id="tour" aria-live="polite"></div>
+    <div id="hint">Drag to turn, scroll to zoom, click a dot. Moving dots show the direction of trade, not actual ships.</div>
+  </div>
+  <aside id="side" aria-live="polite"></aside>
+</div>
+<script>/*THREE*/</script>
+<script>
+const DATA = /*DATA*/;
+const LAND = /*LAND*/;
+const stage = document.getElementById('stage'), side = document.getElementById('side'), tip = document.getElementById('tip');
+if (DATA.compact) document.body.classList.add('compact');
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const state = {flow: 'Export', year: DATA.years[DATA.years.length - 1], count: DATA.compact ? 18 : 10, lanes: false, spin: !calm, motion: !calm, picked: null};
+const COLOR = {Export: 0xEC5C9C, Import: 0xA8356B};
+
+function start() {
+const R = 100;
+const renderer = new THREE.WebGLRenderer({antialias: !DATA.compact, alpha: false, powerPreference: 'high-performance'});
+// If the browser is drawing 3D without a graphics chip, start in the cheapest setting.
+const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+const software = /swiftshader|software|basic render|llvmpipe/i.test(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '');
+// Sharp when still, lighter while anything is moving.
+const sharp = software ? 1 : Math.min(devicePixelRatio, 1.5), soft = software ? 0.6 : 1;
+let ratio = sharp, dirty = true, dragging = false;
+renderer.setPixelRatio(ratio);
+renderer.setClearColor(0x0C0709);
+stage.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, 1, 3000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enablePan = false; controls.enableDamping = false; controls.minDistance = 170; controls.maxDistance = 520;
+controls.rotateSpeed = 0.55; controls.autoRotateSpeed = 0.35;
+
+const vec = (lon, lat, r = R) => {
+  const phi = (90 - lat) * Math.PI / 180, theta = (lon + 180) * Math.PI / 180;
+  return new THREE.Vector3(-r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(theta));
+};
+
+// ---- the globe: land drawn as a field of dots, no political borders
+function earthTexture() {
+  const W = 2048, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#12090E'; g.fillRect(0, 0, W, H);
+  // Unwrap rings that cross the date line, or they smear a stripe right round the world.
+  const path = new Path2D(), coast = new Path2D();
+  for (const poly of LAND) for (const ring of poly) {
+    let shift = 0;
+    const pts = ring.map(([lon, lat], i) => {
+      if (i && lon + shift - ring[i - 1][0] - shift > 180) shift -= 360;
+      else if (i && lon - ring[i - 1][0] < -180) shift += 360;
+      return [lon + shift, lat];
+    });
+    const first = pts[0], last = pts[pts.length - 1];
+    for (const turn of [-360, 0, 360]) {
+      const X = lon => (lon + turn + 180) / 360 * W, Y = lat => (90 - lat) / 180 * H;
+      pts.forEach(([lon, lat], i) => { i ? path.lineTo(X(lon), Y(lat)) : path.moveTo(X(lon), Y(lat)); i ? coast.lineTo(X(lon), Y(lat)) : coast.moveTo(X(lon), Y(lat)); });
+      if (Math.abs(last[0] - first[0]) > 180) { path.lineTo(X(last[0]), Y(-90)); path.lineTo(X(first[0]), Y(-90)); }   // Antarctica
+      path.closePath();
+    }
+  }
+  g.fillStyle = '#1C0E15'; g.fill(path);
+  g.save(); g.clip(path); g.fillStyle = '#6E3450';
+  for (let y = 4; y < H; y += 9) {
+    const step = 9 / Math.max(0.2, Math.cos((0.5 - y / H) * Math.PI));
+    for (let x = 0; x < W; x += step) { g.beginPath(); g.arc(x, y, 1.8, 0, 7); g.fill(); }
+  }
+  g.restore();
+  g.strokeStyle = '#6E3450'; g.lineWidth = 1; g.stroke(coast);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+const globe = new THREE.Mesh(new THREE.SphereGeometry(R, 64, 48), new THREE.MeshBasicMaterial({map: earthTexture()}));
+scene.add(globe);
+const rim = new THREE.Mesh(new THREE.RingGeometry(R * 1.004, R * 1.014, 96), new THREE.MeshBasicMaterial({color: 0x7A3656}));
+scene.add(rim);   // a thin outline in place of the glow
+
+function arcPoints(a, b, lift, steps = 80) {
+  const u = a.clone().normalize(), v = b.clone().normalize(), ang = u.angleTo(v), out = [];
+  const axis = new THREE.Vector3().crossVectors(u, v).normalize();
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    out.push(u.clone().applyAxisAngle(axis, ang * t).multiplyScalar(R * (1.004 + lift * Math.sin(Math.PI * t))));
+  }
+  return out;
+}
+
+let arcs = new THREE.Group(), movers = [], targets = [];
+const lanes = new THREE.Group(); scene.add(arcs, lanes);
+const india = vec(...DATA.india);
+const home = new THREE.Mesh(new THREE.SphereGeometry(1.7, 20, 20), new THREE.MeshBasicMaterial({color: 0xFFFFFF}));
+home.position.copy(vec(...DATA.india, R + 0.8)); scene.add(home);
+const ring = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.2, 40), new THREE.MeshBasicMaterial({color: 0xFFFFFF, transparent: true, side: THREE.DoubleSide}));
+ring.position.copy(vec(...DATA.india, R + 0.6)); ring.lookAt(ring.position.clone().multiplyScalar(2)); scene.add(ring);
+
+for (const [name, pts] of Object.entries(DATA.lanes)) {
+  let line = [];
+  for (let i = 0; i < pts.length - 1; i++) line = line.concat(arcPoints(vec(...pts[i]), vec(...pts[i + 1]), 0, 24));
+  const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(line.map(p => p.multiplyScalar(1.002))),
+    new THREE.LineDashedMaterial({color: 0xFFD3E4, dashSize: 2, gapSize: 2, transparent: true, opacity: 0.65}));
+  l.computeLineDistances(); lanes.add(l);
+}
+const chokes = DATA.chokes.map(c => {
+  const m = new THREE.Mesh(new THREE.OctahedronGeometry(1.9), new THREE.MeshBasicMaterial({color: 0xFFFFFF}));
+  m.position.copy(vec(c.lon, c.lat, R + 1.4)); m.userData = {choke: c}; lanes.add(m); return m;
+});
+
+function money(v) { const a = Math.abs(v), s = v < 0 ? '-' : ''; return a >= 1e9 ? `${s}$${(a / 1e9).toFixed(1)}bn` : `${s}$${Math.round(a / 1e6)}m`; }
+
+const ball = new THREE.SphereGeometry(1, 8, 6);   // one shape, resized for every dot
+const white = new THREE.MeshBasicMaterial({color: 0xFFE3EE});
+
+function draw() {
+  scene.remove(arcs);
+  arcs.traverse(o => { if (o.geometry && o.geometry !== ball) o.geometry.dispose(); if (o.material && o.material !== white) o.material.dispose(); });
+  arcs = new THREE.Group(); movers = []; targets = []; scene.add(arcs);
+  const flows = state.flow === 'Both' ? ['Export', 'Import'] : [state.flow];
+  const max = Math.max(...flows.flatMap(f => DATA.partners[state.year][f].map(p => p.usd)));
+  for (const flow of flows) {
+    for (const p of DATA.partners[state.year][flow].slice(0, state.count)) {
+      const end = vec(p.lon, p.lat), k = p.usd / max, chosen = state.picked === p.name, faded = state.picked && !chosen;
+      const lift = (0.04 + 0.28 * india.angleTo(end) / Math.PI) * (flow === 'Import' && state.flow === 'Both' ? 1.45 : 1);
+      const curve = new THREE.CatmullRomCurve3(arcPoints(india, end, lift));
+      arcs.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.14 + 0.5 * k, 4),
+        new THREE.MeshBasicMaterial({color: COLOR[flow], transparent: true, opacity: faded ? 0.15 : 0.75})));
+      const dot = new THREE.Mesh(ball, new THREE.MeshBasicMaterial({color: chosen ? 0xFFFFFF : COLOR[flow]}));
+      dot.scale.setScalar(0.9 + 1.6 * Math.sqrt(k));
+      dot.position.copy(vec(p.lon, p.lat, R + 0.8)); dot.userData = {partner: p, flow}; arcs.add(dot); targets.push(dot);
+      const n = faded ? 0 : 1;
+      for (let i = 0; i < n; i++) {
+        const m = new THREE.Mesh(ball, white);
+        m.scale.setScalar(0.7 + 0.5 * k);
+        const t0 = (arcs.children.length * 0.13) % 1;
+        curve.getPointAt(t0, m.position);
+        arcs.add(m); movers.push({m, curve, t: t0, dir: flow === 'Export' ? 1 : -1});
+      }
+    }
+  }
+  lanes.visible = state.lanes;
+  dirty = true;
+}
+
+// ---- side panel
+const row = (a, b, attr = '', w = 0) => {
+  const body = `<i style="width:${w}%"></i><span>${a}</span><span>${b}</span>`;
+  return attr ? `<button class="row" ${attr}>${body}</button>` : `<div class="row">${body}</div>`;
+};
+
+function panel() {
+  const y = state.year, flow = state.flow;
+  if (!state.picked) {
+    const show = flow === 'Both' ? ['Export', 'Import'] : [flow];
+    side.innerHTML = show.map(f => `<h2>${f} partners, ${y}</h2>` +
+      DATA.partners[y][f].slice(0, state.count).map((p, i) => row(`${i + 1}. ${p.name}`, money(p.usd), `data-pick="${p.name}"`, 100 * p.usd / DATA.partners[y][f][0].usd)).join('')).join('<br>');
+    return;
+  }
+  const d = DATA.country[y][state.picked];
+  side.innerHTML = `<button data-back="1">&larr; All partners</button><h2>${state.picked}, ${y}</h2>` +
+    `<div class="muted">India sells</div><div class="big">${money(d.x)}</div><div class="muted">India buys</div><div class="big">${money(d.m)}</div>` +
+    `<div class="muted">Balance</div><div class="big">${money(d.x - d.m)}</div>` +
+    `<h2>Top exports to it</h2>` + d.tx.map(r => row(r[0], money(r[1]))).join('') +
+    `<h2>Top imports from it</h2>` + d.tm.map(r => row(r[0], money(r[1]))).join('');
+}
+
+let fly = null;
+function pick(name) {
+  state.picked = name; state.spin = false; sync();
+  if (name) {
+    const p = DATA.places[name];
+    fly = vec(p[0], p[1]).add(india).normalize().multiplyScalar(camera.position.length());
+    if (india.angleTo(vec(p[0], p[1])) > 2.2) fly = vec(p[0], p[1], camera.position.length());
+  }
+  draw(); panel();
+}
+side.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.pick) pick(b.dataset.pick); else if (b.dataset.back) pick(null);
+});
+
+// ---- controls
+function group(id, values, key) {
+  const el = document.getElementById(id);
+  el.innerHTML = values.map(v => `<button data-v="${v}">${v}</button>`).join('');
+  el.addEventListener('click', e => {
+    if (!e.target.dataset.v) return;
+    state[key] = key === 'year' ? Number(e.target.dataset.v) : e.target.dataset.v;
+    sync(); draw(); panel();
+  });
+}
+group('flows', ['Export', 'Import', 'Both'], 'flow');
+group('years', DATA.years, 'year');
+function sync() {
+  for (const [id, key] of [['flows', 'flow'], ['years', 'year']])
+    document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle('on', b.dataset.v == state[key]));
+  document.getElementById('lanes').classList.toggle('on', state.lanes);
+  document.getElementById('spin').classList.toggle('on', state.spin);
+  document.getElementById('motion').classList.toggle('on', state.motion);
+  dirty = true;
+}
+document.getElementById('count').addEventListener('input', e => {
+  state.count = Number(e.target.value); document.getElementById('countv').textContent = state.count; draw(); panel();
+});
+document.getElementById('lanes').onclick = () => { state.lanes = !state.lanes; sync(); draw(); };
+document.getElementById('spin').onclick = () => { state.spin = !state.spin; sync(); };
+document.getElementById('motion').onclick = () => { state.motion = !state.motion; sync(); };
+function reset() { fly = vec(68, 18, window.innerWidth < 700 ? 430 : 320); }
+document.getElementById('home').onclick = () => { state.picked = null; reset(); sync(); draw(); panel(); };
+
+// ---- guided tour
+let step = -1;
+const tour = document.getElementById('tour');
+function showStep(i) {
+  step = i;
+  if (i < 0) { tour.classList.remove('show'); document.getElementById('hint').style.display = ''; return; }
+  const s = DATA.tour[i];
+  state.year = DATA.years[DATA.years.length - 1]; state.flow = s.flow; pick(s.pick);
+  state.spin = false; sync();
+  if (s.look) fly = vec(s.look[0], s.look[1], window.innerWidth < 700 ? 430 : 290);
+  tour.classList.remove('show'); void tour.offsetWidth; tour.classList.add('show');
+  document.getElementById('hint').style.display = 'none';
+  const last = i === DATA.tour.length - 1;
+  tour.innerHTML = `<h3>${s.title}</h3><p>${s.text}</p><div class="nav"><span>${i + 1} of ${DATA.tour.length}</span>` +
+    `<button data-t="x">Close</button>${i ? '<button data-t="b">Back</button>' : ''}<button class="on" data-t="n">${last ? 'Explore' : 'Next'}</button></div>`;
+}
+tour.addEventListener('click', e => {
+  const t = e.target.dataset.t; if (!t) return;
+  showStep(t === 'x' ? -1 : t === 'b' ? step - 1 : step === DATA.tour.length - 1 ? -1 : step + 1);
+});
+document.getElementById('start').onclick = () => showStep(0);
+
+// ---- pointer
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+function hit(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const h = ray.intersectObjects(state.lanes ? targets.concat(chokes) : targets, false)[0];
+  if (!h) return null;
+  const front = ray.ray.intersectSphere(solid, new THREE.Vector3());   // hidden behind the globe?
+  return front && front.distanceTo(ray.ray.origin) < h.distance ? null : h.object.userData;
+}
+const solid = new THREE.Sphere(new THREE.Vector3(), R);
+let down = null, hovering = false;
+renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; fly = null; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5 || DATA.compact) return;
+  const h = hit(e);
+  if (h && h.partner) pick(h.partner.name);
+  else if (h && h.choke) { state.picked = null; side.innerHTML = `<button data-back="1">&larr; All partners</button><h2>${h.choke.name}</h2><div class="muted">${h.choke.text}</div>`; }
+});
+renderer.domElement.addEventListener('pointermove', e => {
+  if (hovering || e.buttons) return;          // no hit-testing while dragging
+  hovering = true; requestAnimationFrame(() => { hovering = false; hover(e); });
+});
+function hover(e) {
+  const h = hit(e);
+  if (!h) { tip.style.display = 'none'; renderer.domElement.style.cursor = ''; return; }
+  tip.innerHTML = h.partner ? `<b>${h.partner.name}</b><br>${h.flow}: ${money(h.partner.usd)} (${h.partner.share.toFixed(1)}%)` : `<b>${h.choke.name}</b>`;
+  const r = stage.getBoundingClientRect();
+  tip.style.display = 'block';
+  tip.style.left = Math.min(e.clientX - r.left + 14, r.width - tip.offsetWidth - 4) + 'px';
+  tip.style.top = (e.clientY - r.top + 14) + 'px';
+  renderer.domElement.style.cursor = 'pointer';
+}
+
+function size() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); dirty = true;
+}
+new ResizeObserver(size).observe(stage); size();
+camera.position.copy(vec(68, 18, window.innerWidth < 700 ? 430 : 320)); controls.update();
+sync(); draw(); panel();
+if (software) document.getElementById('hint').textContent = 'Lite mode: your browser is drawing without a graphics chip, so motion will be slow. Drag to turn, scroll to zoom, click a dot.';
+
+const clock = new THREE.Clock();
+const gap = 1000 / (software ? 20 : 30);
+let last = 0, seen = true;
+new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; dirty = true; }).observe(stage);
+controls.addEventListener('change', () => { dirty = true; });
+controls.addEventListener('start', () => { dragging = true; });
+controls.addEventListener('end', () => { dragging = false; dirty = true; });
+// Nothing is redrawn unless something has changed, so a still globe costs nothing.
+renderer.setAnimationLoop(now => {
+  if (!seen || now - last < gap - 4) return;
+  const dt = Math.min((now - last) / 1000, 0.1);
+  const busy = dragging || state.spin || state.motion || !!fly;
+  if (fly) { camera.position.lerp(fly, 0.2).setLength(fly.length()); if (camera.position.distanceTo(fly) < 1) fly = null; }
+  controls.autoRotate = state.spin; controls.update(dt);
+  const want = busy ? soft : sharp;
+  if (want !== ratio) { ratio = want; renderer.setPixelRatio(ratio); size(); }
+  if (!busy && !dirty) return;
+  last = now; dirty = false;
+  if (state.motion) {
+    const t = clock.getElapsedTime();
+    for (const o of movers) o.curve.getPointAt((((o.t + o.dir * t * 0.16) % 1) + 1) % 1, o.m.position);
+    const k = 1 + (t % 1.8) / 1.8 * 1.6; ring.scale.setScalar(k); ring.material.opacity = 1 - (k - 1) / 1.6;
+  }
+  rim.quaternion.copy(camera.quaternion);
+  const d = camera.position.length(); rim.scale.setScalar(d / Math.sqrt(d * d - R * R));   // hug the visible edge
+  renderer.render(scene, camera);
+});
+}
+try { start(); } catch (e) {
+  stage.innerHTML = '<p style="padding:20px">The 3D globe needs WebGL, which this browser has switched off or does not support. The same figures are in the Terminal page.</p>';
+  console.error(e);
+}
+</script>
+</body></html>
