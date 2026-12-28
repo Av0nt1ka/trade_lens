@@ -21,7 +21,7 @@ views/analytics.py views/balance.py views/brief.py views/compare.py views/globe.
 views/longview.py views/method.py views/policy.py views/structure.py views/terminal.py
 data/latest.json data/agreements.csv data/comtrade_check.csv data/long.csv data/trade.csv.gz
 assets/globe.html assets/land.json assets/india.svg assets/three.min.js`.split(/\s+/);
-const files = Object.fromEntries(names.map(n => [n, { url: new URL(n, location.href).href }]));
+const files = Object.fromEntries(names.map(n => [n, { url: new URL(n.split("/").pop(), location.href).href }]));
 files[".streamlit/config.toml"] = `[theme]
 base = "dark"
 primaryColor = "#FF7FB5"
